@@ -1,0 +1,2 @@
+# Add torch and demucs only in the GPU worker image.
+numpy==2.1.1
