@@ -1,54 +1,57 @@
-# Instructions for Codex
+# Instructions for Codex and AI coding agents
 
 ## Product intent
 
-StemMotion is not primarily a stem separator. It is a design environment where sound layers become control signals for image, typography, effects and interaction.
+StemMotion is not primarily a stem separator. It is a design environment where sound layers become control signals for image, typography, effects and interaction. Every feature decision should be measured against this value proposition.
 
-## MVP principles
+## Coding conventions
 
-1. Preserve immediate visual feedback.
-2. Keep project state serializable as JSON.
-3. Separate media processing from the web request lifecycle.
-4. Prefer small, testable changes.
-5. Do not add authentication, billing or collaboration before the editor loop works.
+- **Language**: TypeScript strict mode everywhere. No `any` unless explicitly justified.
+- **Framework**: Next.js 14 App Router. All client interactivity uses `"use client"` components.
+- **State**: Zustand store in `apps/web/src/lib/store/useProjectStore.ts`. Do not add a second state system.
+- **Style**: Tailwind CSS v3. Custom design tokens are defined in `tailwind.config.ts`.
+- **Schema**: Zod schemas live in `packages/project-schema/src/index.ts`. All project JSON must be validated against `ProjectSchema` before use.
+- **Tests**: Vitest. Keep tests co-located in `__tests__/` next to the module under test. No DOM tests — pure logic only in the test suite.
+- **Commits**: conventional commits (`feat:`, `fix:`, `refactor:`, `docs:`).
 
-## Current task order
+## Project boundaries
 
-1. Convert `apps/web` into a typed React/Next.js application without changing the interaction model.
-2. Implement a shared project schema.
-3. Add waveform visualization and synchronized playback.
-4. Implement upload and processing job endpoints in FastAPI.
-5. Add a local worker pipeline using FFmpeg.
-6. Integrate Demucs behind an optional GPU worker.
-7. Render a project to MP4 using the same serialized rules used by preview.
+| Directory | Purpose | Can import from |
+|-----------|---------|-----------------|
+| `packages/project-schema` | Zod schemas and domain types | `zod` only |
+| `apps/web/src/lib/` | Pure domain logic (analysis, mapping, schema, store) | `@stemmotion/project-schema`, `zustand`, `uuid` |
+| `apps/web/src/hooks/` | React hooks | `apps/web/src/lib/`, React |
+| `apps/web/src/components/` | UI components | hooks, lib, `@stemmotion/project-schema` |
+| `apps/web/src/app/` | Next.js pages and layout | components |
+| `services/api` | FastAPI REST skeleton | nothing from `apps/web` |
+| `services/worker` | FFmpeg/Demucs pipeline skeleton | nothing from `apps/web` |
+
+## Architecture decisions
+
+1. **Mock analysis is deterministic.** `generateAnalysis(stemId, duration)` always returns the same samples for the same inputs. No `Math.random()`. This makes tests reliable and prevents confusing the user with analysis that changes between loads.
+
+2. **The mapping engine is a pure function.** `computeEffects(mappings, analysis, time, smoothedValues, volumes, active)` has no side effects other than mutating the `smoothedValues` object in-place (intentional, for performance inside the rAF loop). Tests cover all branches.
+
+3. **CSS effects compose additively.** Multiple mappings targeting the same property add their deltas on top of the base value. The result is clamped per-property. Scale and filter properties stack; this is intentional and expected.
+
+4. **Object URLs are cleaned up.** `setVideoFile` in the store revokes the previous object URL before creating a new one. Never bypass this.
+
+5. **No auth / billing / collaboration in MVP.** Do not add these. They will be addressed after the core editor loop (capture → edit → export) is complete.
 
 ## Definition of done for each change
 
-- The project runs locally from documented commands.
+- The project builds (`npm run build` in `apps/web`).
+- All tests pass (`npm test` in `apps/web`).
+- No TypeScript errors in strict mode.
 - No secret is committed.
 - New state is represented in the project JSON schema.
 - User-visible failures have clear messages.
-- Processing jobs are retry-safe.
-- Add or update tests when logic changes.
 
-## Key domain model
+## Task order for next milestones
 
-A project contains:
-
-- source video metadata;
-- stems and audio asset references;
-- time-series analysis for each stem;
-- mappings from a source signal to a visual target;
-- export settings.
-
-Example mapping:
-
-```json
-{
-  "source": "bass.energy",
-  "range": [0, 1],
-  "target": "video.scale",
-  "output": [1, 1.08],
-  "smoothing": 0.2
-}
-```
+1. Replace simulated stem energy with decoded audio analysis from the real video.
+2. Connect `services/api` — upload endpoint, job queue, analysis result fetch.
+3. Replace mock analysis in the store with API-provided data when available.
+4. Implement MP4 export using FFmpeg and the same mapping schema as the preview.
+5. Add keyboard shortcut system.
+6. Add loop region to timeline.
